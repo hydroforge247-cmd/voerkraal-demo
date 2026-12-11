@@ -181,18 +181,26 @@
     }
     // phones: full rate while the camera is travelling, every other frame once it has settled (the idle sway is slow)
     let odd = false;
+    // frame-time watch: while the camera moves, a frame slower than ~45 fps on average for a second drops the pixel ratio a step (never below 1)
+    let ema = 16.7, slowFor = 0, lastT = 0;
+    function adapt(t, moving) {
+      const d = lastT ? t - lastT : 16.7; lastT = t; if (!moving || d > 200) { slowFor = 0; return; }
+      ema += (d - ema) * .1; slowFor = ema > 22 ? slowFor + d : 0;
+      const pr = R.getPixelRatio(); if (slowFor > 1000 && pr > 1.01) { R.setPixelRatio(Math.max(1, pr - .25)); W = 0; slowFor = 0; ema = 16.7; }
+    }
     function loop(t) { raf = 0; if (!active) return; odd = !odd;
-      const still = phone && Math.abs(yawS - lastYaw) < .00006; lastYaw = yawS;  // (11 Dec ~21:05) was .0004: the tail of every turn ran at half rate and juddered
-      if (!still || odd) draw(t); raf = requestAnimationFrame(loop); }
+      const moving = Math.abs(yawS - lastYaw) >= .00006, still = phone && !moving; lastYaw = yawS;  // (11 Dec ~21:05) was .0004: the tail of every turn ran at half rate and juddered
+      adapt(t, moving); if (!still || odd) draw(t); raf = requestAnimationFrame(loop); }
     let lastYaw = 0;
 
     return {
       async init(cv, tr, isNight) {
         canvas = cv; tier = tr;
         R = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-        R.setPixelRatio(Math.min(devicePixelRatio || 1, tier === 'low' ? 1 : (tier === 'high' || canvas.clientWidth / Math.max(1, canvas.clientHeight) < 1.05) ? 1.5 : 1.25));  // phones 1.5 (11 Dec ~21:05: photos looked soft/jaggy turning); a phone screen at 1.5 is still fewer pixels than desktop at 1.25
+        // (11 Dec ~22:00, Arne: still choppy on the phone after the 1.5 bump) phones back to 1.25; every device then steps itself down if frames run slow
+        R.setPixelRatio(Math.min(devicePixelRatio || 1, tier === 'low' ? 1 : (tier === 'high' && !(canvas.clientWidth / Math.max(1, canvas.clientHeight) < 1.05)) ? 1.5 : 1.25));
         R.outputColorSpace = T.SRGBColorSpace; R.toneMapping = T.ACESFilmicToneMapping;
-        R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
+        R.shadowMap.enabled = true; R.shadowMap.type = canvas.clientWidth / Math.max(1, canvas.clientHeight) < 1.05 ? T.PCFShadowMap : T.PCFSoftShadowMap;  // phones: plain PCF, much cheaper per pixel
         // nothing in the kraal moves, so its shadows are drawn once (and again on a theme change), not every frame
         R.shadowMap.autoUpdate = false; R.shadowMap.needsUpdate = true;
         canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; canvas.dispatchEvent(new CustomEvent('vk-lost', { bubbles: true })); });
@@ -201,13 +209,17 @@
         W = H = 0; phone = canvas.clientWidth / Math.max(1, canvas.clientHeight) < 1.05;
         const names = [...new Set(BAYS.flat())];
         const word = new Image(); word.src = (window.VK_ASSET || (s => s))('img/word.png');
-        await Promise.all([...names.map(n => M.loadTex((window.VK_ASSET || (s => s))('img/k/' + n + '.webp')).then(t => { tex[n] = t; if (t) t.anisotropy = R.capabilities.getMaxAnisotropy(); })),
+        await Promise.all([...names.map(n => M.loadTex((window.VK_ASSET || (s => s + '?v=1122'))('img/k/' + n + '.webp')).then(t => { tex[n] = t; if (t) t.anisotropy = R.capabilities.getMaxAnisotropy(); })),
           word.decode ? word.decode().catch(() => {}) : 0]);
         tex.word = word;
         build();
         envDay = M.env(R, false); envNight = M.env(R, true);
         resize(); setTheme(isNight);
         R.compile(scene, cam);
+        // (11 Dec ~21:45, Arne: hero choppy on the phone) three.js only uploads a texture when its mesh first comes into view, so every turn to a new
+        // opening stalled ~80 ms uploading a 2048 px photo; upload every map now, while the loader is still up
+        scene.traverse(o => { const ms = o.material ? [].concat(o.material) : []; ms.forEach(m => ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'alphaMap'].forEach(k => { if (m[k] && m[k].isTexture) R.initTexture(m[k]); })); });
+        Object.values(tex).forEach(t => { if (t && t.isTexture) R.initTexture(t); });
         last = performance.now(); draw(last, true);
         return true;
       },

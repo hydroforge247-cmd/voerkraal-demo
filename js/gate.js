@@ -184,11 +184,13 @@
         canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; canvas.dispatchEvent(new CustomEvent('vk-lost', { bubbles: true })); });
         // (11 Dec) the GPU can hand the context back (busy shared-memory GPU, many 3D tabs): three.js re-uploads everything, so carry on in 3D
         canvas.addEventListener('webglcontextrestored', () => { lost = false; canvas.dispatchEvent(new CustomEvent('vk-back', { bubbles: true })); });
-        const A = window.VK_ASSET || (s => s);
+        const A = window.VK_ASSET || (s => s + '?v=1122');
         [tex.day, tex.night] = await Promise.all([M.loadTex(A('img/k/gate-day.webp')), M.loadTex(A('img/k/gate-night.webp'))]);
         [tex.day, tex.night].forEach(t => { if (t) { t.anisotropy = R.capabilities.getMaxAnisotropy(); t.generateMipmaps = true; } });
         build();
         envDay = M.env(R, false); envNight = M.env(R, true);
+        // upload both photos now (not only the current theme's), so the first scroll into the gate does not stall on a texture upload
+        [tex.day, tex.night].forEach(t => { if (t) R.initTexture(t); });
         resize(); setTheme(isNight); R.compile(scene, cam); last = performance.now(); draw(last, true);
       },
       setProgress(v) { q = v; },

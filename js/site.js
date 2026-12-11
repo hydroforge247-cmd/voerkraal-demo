@@ -2,7 +2,7 @@
   'use strict';
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const root = document.documentElement;
-  const A = p => (window.VK_ASSET || (s => s))(p);  // the single-file demo maps paths to inlined photos
+  const A = p => (window.VK_ASSET || (s => s.indexOf('img/k/') === 0 ? s + '?v=1122' : s))(p);  // the single-file demo maps paths to inlined photos
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   // Full motion for everyone (house rule): many phones report reduce-motion through battery saver, so it is not read here.
