@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://voerkraal-kuier.co.za/sitemap.xml
